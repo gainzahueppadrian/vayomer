@@ -14,6 +14,8 @@ class IBClient(EWrapper, EClient):
         self.contract_details_queue = {} # reqId -> list of details
         self.market_data = {} # reqId -> price
         self.positions = [] # list of (account, contract, pos, avgCost)
+        self.account_summary = {} # reqId -> {tag -> (value, currency)}
+        self.account_summary_event = threading.Event()
 
     def error(self, reqId: TickerId, errorCode: int, errorString: str, advancedOrderRejectJson = ""):
         print(f"Error: {reqId}, {errorCode}, {errorString}")
@@ -45,6 +47,16 @@ class IBClient(EWrapper, EClient):
     def positionEnd(self):
         print("Position download finished")
 
+    def accountSummary(self, reqId: int, account: str, tag: str, value: str, currency: str):
+        if reqId not in self.account_summary:
+            self.account_summary[reqId] = {}
+        if account not in self.account_summary[reqId]:
+            self.account_summary[reqId][account] = {}
+        self.account_summary[reqId][account][tag] = (value, currency)
+
+    def accountSummaryEnd(self, reqId: int):
+        self.account_summary_event.set()
+
     def connect_and_run(self, host='127.0.0.1', port=7497, clientId=1):
         self.connect(host, port, clientId)
         thread = threading.Thread(target=self.run)
@@ -64,6 +76,17 @@ class IBClient(EWrapper, EClient):
         self.placeOrder(self.next_valid_order_id, contract, order)
         self.next_valid_order_id += 1
 
-    def get_account_summary(self):
-        # Simplified
-        pass
+    def get_account_summary(self, reqId: int = 9001, groupName: str = "All", tags: str = "$LEDGER:ALL"):
+        self.account_summary_event.clear()
+        if reqId in self.account_summary:
+            del self.account_summary[reqId]
+
+        try:
+            self.reqAccountSummary(reqId, groupName, tags)
+            # Wait for the summary to be populated
+            if not self.account_summary_event.wait(timeout=5):
+                print(f"Timeout waiting for account summary reqId {reqId}")
+        finally:
+            self.cancelAccountSummary(reqId)
+
+        return self.account_summary.get(reqId, {})
