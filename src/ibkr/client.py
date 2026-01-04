@@ -14,6 +14,14 @@ class IBClient(EWrapper, EClient):
         self.contract_details_queue = {} # reqId -> list of details
         self.market_data = {} # reqId -> price
         self.positions = [] # list of (account, contract, pos, avgCost)
+        self._next_req_id = 1
+        self._req_id_lock = threading.Lock()
+
+    def get_next_req_id(self):
+        with self._req_id_lock:
+            req_id = self._next_req_id
+            self._next_req_id += 1
+            return req_id
 
     def error(self, reqId: TickerId, errorCode: int, errorString: str, advancedOrderRejectJson = ""):
         print(f"Error: {reqId}, {errorCode}, {errorString}")
@@ -56,6 +64,30 @@ class IBClient(EWrapper, EClient):
         self.reqMktData(reqId, contract, "", False, False, [])
         # In a real app, we'd wait for the callback or use a queue/event.
         # This is a non-blocking request.
+
+    def get_market_data_sync(self, contract: Contract, timeout=5):
+        reqId = self.get_next_req_id()
+        self.reqMarketDataType(3)  # Delayed frozen
+        self.reqMktData(reqId, contract, "", False, False, [])
+
+        try:
+            start_time = time.time()
+            while time.time() - start_time < timeout:
+                if reqId in self.market_data:
+                    # Prefer Last (4), then Bid (1), then Ask (2), then Close (9)
+                    prices = self.market_data[reqId]
+                    if 4 in prices: return prices[4]
+                    if 1 in prices: return prices[1]
+                    if 2 in prices: return prices[2]
+                    if 9 in prices: return prices[9]
+                time.sleep(0.1)
+
+            # If timeout, print warning and return None
+            print(f"Timeout waiting for market data for {contract.symbol}")
+            return None
+        finally:
+            self.cancelMktData(reqId)
+            # Optional: Clean up self.market_data[reqId] if memory is a concern
 
     def place_order(self, contract: Contract, order: Order):
         if self.next_valid_order_id is None:
