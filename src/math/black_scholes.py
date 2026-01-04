@@ -1,5 +1,6 @@
 import math
 from scipy.stats import norm
+from scipy.optimize import brentq
 import numpy as np
 
 def d1(S, K, T, r, sigma):
@@ -34,6 +35,13 @@ def black_scholes_price(option_type, S, K, T, r, sigma):
         else:
             return max(0, K - S)
 
+    # Handle sigma close to 0
+    if sigma < 1e-6:
+        if option_type == 'call':
+            return max(0, S - K * np.exp(-r * T))
+        else:
+            return max(0, K * np.exp(-r * T) - S)
+
     d_1 = d1(S, K, T, r, sigma)
     d_2 = d2(S, K, T, r, sigma)
 
@@ -45,3 +53,23 @@ def black_scholes_price(option_type, S, K, T, r, sigma):
         raise ValueError("Invalid option type. Use 'call' or 'put'.")
 
     return price
+
+def implied_volatility(option_type, option_price, S, K, T, r):
+    """
+    Calculate Implied Volatility given the option price.
+    """
+    if option_price <= 0:
+        return 0.0
+
+    def objective_function(sigma):
+        return black_scholes_price(option_type, S, K, T, r, sigma) - option_price
+
+    # Use brentq to find the root
+    try:
+        # Volatility should be between 0.001 (0.1%) and 5.0 (500%)
+        # Adjust bounds if necessary
+        iv = brentq(objective_function, 1e-6, 5.0)
+        return iv
+    except ValueError:
+        # Could not find a solution in the range
+        return 0.0

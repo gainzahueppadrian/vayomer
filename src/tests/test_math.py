@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from src.math.black_scholes import black_scholes_price
+from src.math.black_scholes import black_scholes_price, implied_volatility
 from src.math.greeks import calculate_greeks
 
 class TestMath(unittest.TestCase):
@@ -21,6 +21,15 @@ class TestMath(unittest.TestCase):
         greeks = calculate_greeks('call', 100, 100, 1, 0.05, 0.2)
         # Delta for ATM call should be around 0.5 (slightly higher due to r)
         self.assertTrue(0.5 < greeks['delta'] < 0.7)
+
+    def test_implied_volatility(self):
+        # Calculate price first
+        S, K, T, r, sigma = 100, 100, 1, 0.05, 0.2
+        price = black_scholes_price('call', S, K, T, r, sigma)
+
+        # Calculate IV
+        calc_iv = implied_volatility('call', price, S, K, T, r)
+        self.assertAlmostEqual(calc_iv, sigma, places=4)
 
 if __name__ == '__main__':
     unittest.main()
