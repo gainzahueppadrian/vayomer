@@ -57,6 +57,29 @@ class IBClient(EWrapper, EClient):
         # In a real app, we'd wait for the callback or use a queue/event.
         # This is a non-blocking request.
 
+    def get_price_sync(self, contract: Contract, timeout=5):
+        if self.next_valid_order_id is None:
+             print("Not connected, cannot fetch price")
+             return None
+
+        reqId = self.next_valid_order_id
+        self.next_valid_order_id += 1
+
+        self.market_data[reqId] = {}
+
+        self.get_market_price(contract, reqId)
+
+        start_time = time.time()
+        while time.time() - start_time < timeout:
+            data = self.market_data.get(reqId, {})
+            # Check for Last (4), Delayed Last (68), Bid (1), Delayed Bid (66)
+            price = data.get(4) or data.get(68) or data.get(1) or data.get(66)
+            if price and price > 0:
+                return price
+            time.sleep(0.1)
+
+        return None
+
     def place_order(self, contract: Contract, order: Order):
         if self.next_valid_order_id is None:
             print("Not connected")

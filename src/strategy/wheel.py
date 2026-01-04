@@ -1,6 +1,7 @@
 from src.ibkr.contract import create_stock_contract, create_option_contract
 from src.ibkr.client import IBClient
 from ibapi.order import Order
+from src.math.greeks import calculate_greeks
 import datetime
 import random
 
@@ -17,18 +18,98 @@ class WheelStrategy:
         """
         opportunities = []
         for symbol in symbol_list:
-            # Logic to check IV, price, etc.
-            # Simulate some filtering
-            # For testing, we force it to always find one if the list is short or random seed is fixed,
-            # but better to just default to True for mock scanning unless specified.
-            if True: # Always return opportunity for now to pass deterministic tests
+            # Generate expiry
+            days = random.randint(self.min_days, self.max_days)
+            expiry_date = datetime.datetime.now() + datetime.timedelta(days=days)
+            expiry_str = expiry_date.strftime("%Y%m%d")
+
+            # Determine Strike
+            strike = self.find_optimal_strike(symbol, expiry_str)
+
+            if strike:
                 opportunities.append({
                     "symbol": symbol,
                     "action": "SELL_PUT",
-                    "strike": 100, # Placeholder
-                    "expiry": (datetime.datetime.now() + datetime.timedelta(days=random.randint(0, 7))).strftime("%Y%m%d")
+                    "strike": strike,
+                    "expiry": expiry_str
                 })
         return opportunities
+
+    def find_optimal_strike(self, symbol, expiry_date_str, target_delta=-0.30):
+        # 1. Get Current Price
+        contract = create_stock_contract(symbol)
+        S = self.ib.get_price_sync(contract)
+        if S is None:
+            print(f"Could not get price for {symbol}")
+            return None
+
+        # 2. Calculate T
+        try:
+            expiry_date = datetime.datetime.strptime(expiry_date_str, "%Y%m%d")
+        except ValueError:
+            return None
+
+        now = datetime.datetime.now()
+        delta_days = (expiry_date - now).days
+        if delta_days < 0: delta_days = 0
+        T = delta_days / 365.0
+        if T < 0.001: T = 0.001
+
+        # 3. Search for Strike
+        # TODO: Fetch real IV from IBKR (e.g. reqMktData with generic tick list 100, 101, 104, 106)
+        # For now, we assume a high IV (50%) as we scan for opportunities, but this should be refined.
+        r = 0.05
+        sigma = 0.5 # Assumed IV
+
+        # Search down from Spot Price
+        # Step size logic:
+        # Price < 10 -> 0.5
+        # Price < 100 -> 1.0
+        # Price >= 100 -> 5.0 (Simplified standard strikes)
+        if S < 10:
+            step = 0.5
+        elif S < 100:
+            step = 1.0
+        else:
+            step = 5.0
+
+        # Start at ATM
+        current_strike = float(int(S))
+        if step >= 1:
+             current_strike = float(int(S / step) * step)
+        else:
+             current_strike = round(S * 2) / 2.0
+
+        previous_strike = current_strike
+        previous_diff = 1.0
+
+        # Iterate downwards (OTM for Puts)
+        # Limit search to reasonable range
+        while current_strike > S * 0.5:
+            greeks = calculate_greeks('put', S, current_strike, T, r, sigma)
+            delta = greeks['delta']
+
+            # Delta for Put is negative.
+            # ATM ~ -0.5. OTM -> 0.
+            # We want -0.30.
+            # As Strike DECREASES, Delta INCREASES (becomes less negative, closer to 0).
+
+            if delta > target_delta:
+                # We crossed the target (-0.30) from below (more negative side).
+                # previous_strike was < -0.30 (e.g. -0.35)
+                # current_strike is > -0.30 (e.g. -0.25)
+
+                diff_current = abs(delta - target_delta)
+                if diff_current < previous_diff:
+                    return current_strike
+                else:
+                    return previous_strike
+
+            previous_diff = abs(delta - target_delta)
+            previous_strike = current_strike
+            current_strike -= step
+
+        return previous_strike
 
     def execute_wheel(self, opportunity):
         """

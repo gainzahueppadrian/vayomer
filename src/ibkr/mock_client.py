@@ -22,6 +22,12 @@ class MockIBClient:
         # Simulate a callback or just store data that can be retrieved
         self.market_data[reqId] = 100.0 # Mock price
 
+    def get_price_sync(self, contract: Contract, timeout=5):
+        # Mock synchronous price fetch
+        # Return 100.0 for AAPL or generic, maybe allow customization
+        # For simplicity, return 100.0
+        return 100.0
+
     def place_order(self, contract: Contract, order: Order):
         print(f"Mock placing order: {order.action} {order.totalQuantity} {contract.symbol} @ {order.lmtPrice}")
         self.orders.append((contract, order))
