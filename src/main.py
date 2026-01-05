@@ -4,10 +4,11 @@ import random
 import datetime
 from src.ibkr.client import IBClient
 from src.ibkr.mock_client import MockIBClient
+from src.ibkr.contract import create_option_contract
 from src.strategy.wheel import WheelStrategy
 from src.ai.agent import Agent, OptionsTradingEnv
 from src.risk.manager import RiskManager
-from src.math.greeks import calculate_greeks
+from src.market_math.greeks import calculate_greeks
 
 def main():
     parser = argparse.ArgumentParser(description="Wheel Strategy Trading Bot")
@@ -53,20 +54,38 @@ def main():
 
             # Strategy Execution
             opportunities = strategy.scan_opportunities(symbols)
-            for opp in opportunities:
+            for i, opp in enumerate(opportunities):
                 print(f"Analyzing opportunity: {opp['symbol']}")
 
-                # Fetch Real Data (or Simulated in Mock)
-                S = 100 # Spot Price (Mock)
+                # Fetch Real Data
                 K = opp['strike']
+                expiry_str = opp['expiry']
+
+                # Create option contract to fetch data
+                opt_contract = create_option_contract(opp['symbol'], expiry_str, K, "P") # assuming Put for now as per scan_opportunities
+
+                # Use a unique reqId. In real app, manage this better.
+                reqId = 1000 + i
+
+                market_data = client.get_market_data_sync(opt_contract, reqId)
+
+                if market_data and 'impliedVol' in market_data:
+                    sigma = market_data['impliedVol']
+                    S = market_data.get('undPrice', 100.0) # Use underlying price if available, else 100
+                    if S == 0: S = 100.0 # Fallback
+                    print(f"Fetched Real Data: IV={sigma}, Spot={S}")
+                else:
+                    print("Could not fetch real market data, using defaults.")
+                    S = 100 # Spot Price (Mock)
+                    sigma = 0.2 # IV (Mock)
+
                 # Calculate time to expiry in years
-                expiry_date = datetime.datetime.strptime(opp['expiry'], "%Y%m%d")
+                expiry_date = datetime.datetime.strptime(expiry_str, "%Y%m%d")
                 days_to_expiry = (expiry_date - datetime.datetime.now()).days
                 T = max(days_to_expiry / 365.0, 0.001)
                 r = 0.05 # Risk free rate
-                sigma = 0.2 # IV (Mock)
 
-                # Calculate Greeks
+                # Calculate Greeks (re-calculate using fetch inputs, though IBKR gives them too)
                 greeks = calculate_greeks('put', S, K, T, r, sigma)
                 print(f"Calculated Greeks: {greeks}")
 
