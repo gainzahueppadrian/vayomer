@@ -5,6 +5,7 @@ from ibapi.wrapper import EWrapper
 from ibapi.contract import Contract
 from ibapi.order import Order
 from ibapi.common import TickerId
+from ibapi.ticktype import TickTypeEnum
 
 class IBClient(EWrapper, EClient):
     def __init__(self):
@@ -34,10 +35,41 @@ class IBClient(EWrapper, EClient):
         pass
 
     def tickPrice(self, reqId: TickerId, tickType: int, price: float, attrib):
-        # tickType 4 is Last, 1 is Bid, 2 is Ask. Simplification for now.
         if reqId not in self.market_data:
             self.market_data[reqId] = {}
         self.market_data[reqId][tickType] = price
+
+    def tickSize(self, reqId: TickerId, tickType: int, size: int):
+        if reqId not in self.market_data:
+            self.market_data[reqId] = {}
+        self.market_data[reqId][tickType] = size
+
+    def tickString(self, reqId: TickerId, tickType: int, value: str):
+        if reqId not in self.market_data:
+            self.market_data[reqId] = {}
+        self.market_data[reqId][tickType] = value
+
+    def tickGeneric(self, reqId: TickerId, tickType: int, value: float):
+        if reqId not in self.market_data:
+            self.market_data[reqId] = {}
+        self.market_data[reqId][tickType] = value
+
+    def tickOptionComputation(self, reqId: TickerId, tickType: int, impliedVol: float,
+                              delta: float, optPrice: float, pvDividend: float,
+                              gamma: float, vega: float, theta: float, undPrice: float):
+        if reqId not in self.market_data:
+            self.market_data[reqId] = {}
+        # Store all option computation details
+        self.market_data[reqId][tickType] = {
+            "impliedVol": impliedVol,
+            "delta": delta,
+            "optPrice": optPrice,
+            "pvDividend": pvDividend,
+            "gamma": gamma,
+            "vega": vega,
+            "theta": theta,
+            "undPrice": undPrice
+        }
 
     def position(self, account: str, contract: Contract, position: float, avgCost: float):
         self.positions.append((account, contract, position, avgCost))
