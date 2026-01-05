@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
-from src.math.black_scholes import black_scholes_price
-from src.math.greeks import calculate_greeks
+from src.market_math.black_scholes import black_scholes_price
+from src.market_math.greeks import calculate_greeks
 
 class TestMath(unittest.TestCase):
     def test_black_scholes_call(self):

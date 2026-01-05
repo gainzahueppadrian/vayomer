@@ -22,6 +22,22 @@ class MockIBClient:
         # Simulate a callback or just store data that can be retrieved
         self.market_data[reqId] = 100.0 # Mock price
 
+    def get_market_data_sync(self, contract: Contract, reqId: int, timeout=2.0):
+        print(f"Mock requesting sync market data for {contract.symbol} (Type: {contract.secType})")
+        if contract.secType == "OPT":
+            return {
+                'impliedVol': 0.25,
+                'delta': -0.3,
+                'optPrice': 2.5,
+                'pvDividend': 0.0,
+                'gamma': 0.05,
+                'vega': 0.1,
+                'theta': -0.05,
+                'undPrice': 100.0
+            }
+        else:
+            return {4: 100.0} # Last price
+
     def place_order(self, contract: Contract, order: Order):
         print(f"Mock placing order: {order.action} {order.totalQuantity} {contract.symbol} @ {order.lmtPrice}")
         self.orders.append((contract, order))

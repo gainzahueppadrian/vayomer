@@ -13,6 +13,7 @@ class IBClient(EWrapper, EClient):
         self.connected_event = threading.Event()
         self.contract_details_queue = {} # reqId -> list of details
         self.market_data = {} # reqId -> price
+        self.option_greeks = {} # reqId -> {impliedVol, delta, ...}
         self.positions = [] # list of (account, contract, pos, avgCost)
 
     def error(self, reqId: TickerId, errorCode: int, errorString: str, advancedOrderRejectJson = ""):
@@ -39,6 +40,20 @@ class IBClient(EWrapper, EClient):
             self.market_data[reqId] = {}
         self.market_data[reqId][tickType] = price
 
+    def tickOptionComputation(self, reqId: TickerId, tickType: int, impliedVol: float, delta: float, optPrice: float, pvDividend: float, gamma: float, vega: float, theta: float, undPrice: float):
+        if reqId not in self.option_greeks:
+            self.option_greeks[reqId] = {}
+        self.option_greeks[reqId] = {
+            'impliedVol': impliedVol,
+            'delta': delta,
+            'optPrice': optPrice,
+            'pvDividend': pvDividend,
+            'gamma': gamma,
+            'vega': vega,
+            'theta': theta,
+            'undPrice': undPrice
+        }
+
     def position(self, account: str, contract: Contract, position: float, avgCost: float):
         self.positions.append((account, contract, position, avgCost))
 
@@ -56,6 +71,25 @@ class IBClient(EWrapper, EClient):
         self.reqMktData(reqId, contract, "", False, False, [])
         # In a real app, we'd wait for the callback or use a queue/event.
         # This is a non-blocking request.
+
+    def get_market_data_sync(self, contract: Contract, reqId: int, timeout=2.0):
+        """
+        Synchronously wait for market data (price or greeks).
+        Returns the data dictionary or None if timeout.
+        """
+        self.reqMarketDataType(3) # Delayed frozen
+        self.reqMktData(reqId, contract, "", False, False, [])
+
+        start_time = time.time()
+        while time.time() - start_time < timeout:
+            if contract.secType == "OPT":
+                if reqId in self.option_greeks:
+                     return self.option_greeks[reqId]
+            else:
+                if reqId in self.market_data:
+                     return self.market_data[reqId]
+            time.sleep(0.1)
+        return None
 
     def place_order(self, contract: Contract, order: Order):
         if self.next_valid_order_id is None:
