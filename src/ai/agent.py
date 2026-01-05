@@ -57,9 +57,34 @@ class NeuralMemory(nn.Module):
         read_out = torch.matmul(weights, self.memory)
         return read_out
 
-    def write(self, input_data):
+    def write(self, input_data, decay=0.1):
         # Update memory (simplified)
-        pass
+
+        # Ensure input has batch dim
+        if input_data.dim() == 1:
+            input_data = input_data.unsqueeze(0)
+
+        # 1. Content-based addressing (similar to read)
+        scores = torch.matmul(input_data, self.memory.T)
+        weights = F.softmax(scores, dim=-1) # (batch, memory_size)
+
+        # 2. Update memory
+        with torch.no_grad():
+            # Sum weights over batch to get total influence on each memory slot
+            w_sum = weights.sum(dim=0).unsqueeze(1) # (memory_size, 1)
+
+            # Weighted sum of inputs
+            weighted_inputs = torch.matmul(weights.T, input_data) # (memory_size, memory_dim)
+
+            # Calculate target value for each slot (weighted average of inputs addressing it)
+            # Avoid division by zero
+            targets = weighted_inputs / (w_sum + 1e-8)
+
+            # Calculate update gate
+            update_gate = torch.clamp(w_sum * decay, 0.0, 1.0)
+
+            # Soft update: M = (1 - gate) * M + gate * target
+            self.memory.data = self.memory.data * (1 - update_gate) + targets * update_gate
 
 class Agent(nn.Module):
     """
